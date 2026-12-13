@@ -6,7 +6,7 @@ import { nowIso } from '../services/storage.js';
 
 export const PRODUCTS = [
   { id: 'premium-test-monthly', title: 'Premium 會員（測試）', desc: '無廣告、特殊魚外觀、專屬裝飾、額外收藏、會員標示。測試商品，不真實扣款。', priceTwd: 90, kind: 'membership', test: true },
-  { id: 'coins-test-500', title: '平台金幣 ×500（測試）', desc: '測試金幣包，購買流程示範，不真實扣款。', priceTwd: 30, kind: 'currency', grant: { gameId: 'platform', currency: 'coins', amount: 500 }, test: true },
+  { id: 'coins-test-500', title: '平台金幣 ×500（測試）', desc: '測試金幣包，購買流程示範，不真實扣款。', priceTwd: 30, kind: 'currency', consumable: true, grant: { gameId: 'platform', currency: 'coins', amount: 500 }, test: true },
   { id: 'fish-skin-test', title: '特殊魚類外觀（測試）', desc: 'Premium 專屬外觀展示商品（測試）。', priceTwd: 60, kind: 'cosmetic', requiresBenefit: 'fishSkins', test: true },
   { id: 'decoration-test', title: '專屬水族裝飾（測試）', desc: 'Premium 專屬裝飾展示商品（測試）。', priceTwd: 60, kind: 'cosmetic', requiresBenefit: 'decorations', test: true },
 ];
@@ -29,11 +29,16 @@ export class StoreManager {
   }
   get testMode() { return true; } // 後端付款未啟用前，商城一律測試模式
   listProducts() {
-    return PRODUCTS.map(p => ({
-      ...p,
-      owned: this.state.owned.includes(p.id),
-      locked: !!(p.requiresBenefit && this.membership && !this.membership.hasBenefit(p.requiresBenefit)),
-    }));
+    return PRODUCTS.map(p => {
+      // 會員以目前 tier 判定（切回免費後可再買）；其餘非消耗品以 owned 判定。
+      const owned = p.kind === 'membership'
+        ? this.membership?.tier === 'premium'
+        : this.state.owned.includes(p.id);
+      const locked = !!(p.requiresBenefit && this.membership && !this.membership.hasBenefit(p.requiresBenefit));
+      // 非消耗品已擁有不可重複購買；消耗品（金幣包）可重購並明確標示。
+      const purchasable = !locked && (p.consumable || !owned);
+      return { ...p, consumable: !!p.consumable, owned, locked, purchasable };
+    });
   }
   orders() { return this.state.orders.map(o => ({ ...o })); }
   _record(order) {
@@ -49,6 +54,11 @@ export class StoreManager {
     if (!confirmed) return { ok: false, reason: 'confirmation-required', product, testMode: true };
     if (product.requiresBenefit && this.membership && !this.membership.hasBenefit(product.requiresBenefit))
       return { ok: false, reason: 'premium-required', product, testMode: true };
+    const alreadyOwned = product.kind === 'membership'
+      ? this.membership?.tier === 'premium'
+      : this.state.owned.includes(product.id);
+    if (alreadyOwned && !product.consumable)
+      return { ok: false, reason: 'already-owned', product, testMode: true };
     const order = { id: `test-order-${Date.now().toString(36)}-${++seq}`, productId, priceTwd: product.priceTwd, test: true, at: nowIso(), status: 'pending' };
     // 模擬付款：測試模式不接觸任何付款資訊；失敗直接結束，不影響存檔與權益。
     if (simulateFailure) {

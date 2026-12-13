@@ -78,7 +78,7 @@ export class Platform {
     if (page === 'home') {
       const m = this.services.membership.status();
       this.pageEl.innerHTML = `<p class="test-banner">🧪 商業化測試模式：廣告/會員/商城皆為 TEST，不產生真實扣款</p>
-        <p class="row"><span>${m.tier === 'premium' ? '👑' : '🆓'} ${m.title}（測試）· 平台金幣 ${this.services.currency.balance('platform')}</span>
+        <p class="row member-row"><span class="member-info">${m.tier === 'premium' ? '👑' : '🆓'} ${m.title}（測試）· 平台金幣 ${this.services.currency.balance('platform')}</span>
         <button class="btn" id="btn-go-store">商城 / 會員</button></p>
         <h2>遊戲列表</h2><div class="grid">${this.registry.list().map(g => this.card(g)).join('')}</div>`;
       this.pageEl.querySelector('#btn-go-store').addEventListener('click', () => this.nav.go('store'));
@@ -118,10 +118,17 @@ export class Platform {
     }
     this.bindCards();
   }
-  renderStore(message = '') {
+  renderStore(message = '', { preserveScroll = false } = {}) {
+    const scrollY = preserveScroll ? window.scrollY : 0;
     const { membership, store, ads, currency } = this.services;
     const m = membership.status();
     const products = store.listProducts();
+    const ad = ads.rewardedStatus();
+    const adDisabled = m.tier === 'premium' || !ad.available;
+    const adLabel = m.tier === 'premium' ? 'Premium 無廣告'
+      : ad.remainingToday <= 0 ? `今日廣告獎勵已達上限（${ad.dailyLimit}/${ad.dailyLimit}）`
+      : ad.cooldownRemainingMs > 0 ? `廣告冷卻中 ${Math.ceil(ad.cooldownRemainingMs / 1000)} 秒（今日剩 ${ad.remainingToday}/${ad.dailyLimit} 次）`
+      : `看測試獎勵廣告 +20 金幣（今日剩 ${ad.remainingToday}/${ad.dailyLimit} 次）`;
     this.pageEl.innerHTML = `<h2>🛒 商城 / 會員</h2>
       <p class="test-banner">🧪 測試模式（TEST）：不產生真實扣款、不收集付款資訊；正式權益需後端驗證</p>
       ${message ? `<p class="store-msg" role="status">${message}</p>` : ''}
@@ -131,38 +138,69 @@ export class Platform {
         <p>Premium 權益：${membership.benefits('premium').join('、')}</p>
         <p class="cat">平台金幣：${currency.balance('platform')}</p>
         <button class="btn" id="btn-test-premium">${m.tier === 'premium' ? '切換回免費會員（測試）' : '啟用測試 Premium'}</button>
-        <button class="btn" id="btn-rewarded-ad" ${m.tier === 'premium' ? 'disabled' : ''}>${m.tier === 'premium' ? 'Premium 無廣告' : '看測試獎勵廣告 +20 金幣'}</button>
+        <button class="btn" id="btn-rewarded-ad" ${adDisabled ? 'disabled' : ''}>${adLabel}</button>
       </div></article>
       <h2 style="margin-top:20px">測試商品</h2>
       <div class="grid">${products.map(p => `<article class="card"><div class="card-body">
         <h3>${p.title}</h3><p>${p.desc}</p>
-        <p class="cat">NT$ ${p.priceTwd}（測試價格）${p.owned ? ' · 已擁有' : ''}${p.locked ? ' · 需 Premium' : ''}</p>
-        <button class="btn primary" data-buy="${p.id}" ${p.locked ? 'disabled' : ''}>購買（測試）</button>
+        <p class="cat">NT$ ${p.priceTwd}（測試價格）${p.owned ? ' · 已擁有' : ''}${p.consumable ? ' · 可重複購買' : ''}${p.locked ? ' · 需 Premium' : ''}</p>
+        <button class="btn primary" data-buy="${p.id}" ${p.purchasable ? '' : 'disabled'}>${p.owned && !p.consumable ? '已擁有' : '購買（測試）'}</button>
       </div></article>`).join('')}</div>
-      <div id="store-confirm"></div>`;
+      <div id="store-modal" hidden></div>`;
+    if (preserveScroll) window.scrollTo(0, scrollY);
+    // 冷卻結束自動刷新按鈕（仍在商城頁時），保留捲動位置。
+    clearTimeout(this._adTimer);
+    if (m.tier !== 'premium' && ad.cooldownRemainingMs > 0 && ad.remainingToday > 0) {
+      this._adTimer = setTimeout(() => { if (this.nav.current === 'store' && !this.currentGameId) this.renderStore(message, { preserveScroll: true }); }, ad.cooldownRemainingMs + 50);
+    }
     this.pageEl.querySelector('#btn-test-premium').addEventListener('click', () => {
       membership.setTestPremium(m.tier !== 'premium');
-      this.renderStore(m.tier === 'premium' ? '已切換回免費會員（測試）' : '已啟用測試 Premium（TEST）');
+      this.renderStore(m.tier === 'premium' ? '已切換回免費會員（測試）' : '已啟用測試 Premium（TEST）', { preserveScroll: true });
     });
-    this.pageEl.querySelector('#btn-rewarded-ad').addEventListener('click', async () => {
+    this.pageEl.querySelector('#btn-rewarded-ad').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
       const r = await ads.showRewardedAd();
-      this.renderStore(r.ok ? `測試廣告完成，+${r.reward.amount} 平台金幣` : `廣告未完成（${r.reason}），未發獎勵`);
+      const msg = r.ok ? `測試廣告完成，+${r.reward.amount} 平台金幣（今日剩 ${r.rewarded.remainingToday}/${r.rewarded.dailyLimit} 次，冷卻 ${Math.round(r.rewarded.cooldownMs / 1000)} 秒）`
+        : r.reason === 'cooldown' ? `廣告冷卻中，請 ${Math.ceil(r.cooldownRemainingMs / 1000)} 秒後再試，未發獎勵`
+        : r.reason === 'daily-limit-reached' ? `今日廣告獎勵已達上限（${r.dailyLimit} 次），未發獎勵`
+        : `廣告未完成（${r.reason}），未發獎勵`;
+      this.renderStore(msg, { preserveScroll: true });
     });
     this.pageEl.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
       const p = products.find(x => x.id === b.dataset.buy);
-      const box = this.pageEl.querySelector('#store-confirm');
-      box.innerHTML = `<article class="card"><div class="card-body">
-        <h3>購買確認（測試）</h3><p>${p.title} · NT$ ${p.priceTwd}</p>
-        <p class="cat">測試購買不產生真實扣款。</p>
-        <button class="btn primary" id="btn-confirm-buy">確認測試購買</button>
-        <button class="btn" id="btn-cancel-buy">取消</button></div></article>`;
-      box.querySelector('#btn-cancel-buy').addEventListener('click', () => { box.innerHTML = ''; });
-      box.querySelector('#btn-confirm-buy').addEventListener('click', async () => {
-        const r = await store.purchase(p.id, { confirmed: true });
-        this.renderStore(r.ok ? `✅ ${r.message}：${p.title}` : `購買失敗（${r.reason}），未扣款、未發獎勵`);
-      });
-      box.scrollIntoView({ behavior: 'smooth' });
+      if (!p.purchasable) return;
+      this.openStoreConfirm(p);
     }));
+  }
+  openStoreConfirm(p) {
+    const { store } = this.services;
+    const modal = this.pageEl.querySelector('#store-modal');
+    modal.hidden = false;
+    modal.innerHTML = `<div class="modal-backdrop" data-close>
+      <article class="modal-card" role="dialog" aria-modal="true" aria-label="購買確認">
+        <button class="modal-x" data-close aria-label="關閉">✕</button>
+        <h3>購買確認（測試）</h3>
+        <p>${p.title} · NT$ ${p.priceTwd}</p>
+        <p class="cat">${p.consumable ? '消耗品，可重複購買。' : ''}測試購買不產生真實扣款。</p>
+        <button class="btn primary" id="btn-confirm-buy">確認測試購買</button>
+        <button class="btn" data-close>取消</button>
+      </article></div>`;
+    const close = () => { modal.hidden = true; modal.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    modal.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', e => {
+      if (e.target === el || el.classList.contains('modal-x') || el.textContent === '取消') close();
+    }));
+    modal.querySelector('#btn-confirm-buy').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      const r = await store.purchase(p.id, { confirmed: true });
+      close();
+      const msg = r.ok ? `✅ ${r.message}：${p.title}`
+        : r.reason === 'already-owned' ? `已擁有「${p.title}」，不重複購買`
+        : `購買失敗（${r.reason}），未扣款、未發獎勵`;
+      this.renderStore(msg, { preserveScroll: true });
+    });
+    modal.querySelector('#btn-confirm-buy').focus();
   }
   async play(id) {
     const game = this.registry.get(id);

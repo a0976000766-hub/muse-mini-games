@@ -16,7 +16,7 @@ import { StoreManager } from '../commercial/StoreManager.js';
 export { SaveManager, SettingsManager, AudioManager, AchievementManager, CurrencyManager, PlayerManager, GameHistoryManager };
 export { BackendGateway, MembershipManager, AdManager, MockAdProvider, StoreManager };
 
-export function createServices({ storage = defaultStorage(), audioContextFactory = null, adProvider = null, adPresenter = null } = {}) {
+export function createServices({ storage = defaultStorage(), audioContextFactory = null, adProvider = null, adPresenter = null, adNow = null, adCooldownMs = null, adDailyLimit = null } = {}) {
   const saves = new SaveManager({ storage });
   // 既有遊戲存檔命名空間（raw 相容）
   saves.register('fish-world', { key: 'muse-mini-games:fish-world', version: 1, format: 'raw', defaults: () => ({ version: 1 }) });
@@ -31,7 +31,9 @@ export function createServices({ storage = defaultStorage(), audioContextFactory
   // Phase 5 商業化（測試模式）：後端未啟用，廣告 Mock、會員/商城皆 TEST。
   const backend = new BackendGateway();
   const membership = new MembershipManager({ saves, backend });
-  const ads = new AdManager({ membership, currency, provider: adProvider || new MockAdProvider(), presenter: adPresenter });
+  const ads = new AdManager({ membership, currency, saves, provider: adProvider || new MockAdProvider(), presenter: adPresenter,
+    ...(adNow ? { now: adNow } : {}), ...(adCooldownMs != null ? { cooldownMs: adCooldownMs } : {}),
+    ...(adDailyLimit != null ? { dailyLimit: adDailyLimit } : {}) });
   const store = new StoreManager({ saves, membership, currency, backend });
 
   const services = { saves, settings, audio, achievements, currency, player, history, backend, membership, ads, store };

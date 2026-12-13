@@ -27,14 +27,47 @@ export class MockAdProvider {
 }
 
 let seq = 0;
+export const REWARDED_COOLDOWN_MS = 60_000; // 獎勵廣告冷卻 60 秒，防連點刷金幣
+export const REWARDED_DAILY_LIMIT = 5;      // 每日上限 5 次（Asia/Taipei 日期）
+const adDefaults = () => ({ day: '', usedToday: 0, lastRewardedAt: 0 });
+function sanitizeAdState(raw) {
+  const s = adDefaults();
+  if (!raw || typeof raw !== 'object') return s;
+  if (typeof raw.day === 'string') s.day = raw.day;
+  if (Number.isFinite(raw.usedToday)) s.usedToday = Math.max(0, Math.floor(raw.usedToday));
+  if (Number.isFinite(raw.lastRewardedAt)) s.lastRewardedAt = Math.max(0, raw.lastRewardedAt);
+  return s;
+}
 export class AdManager {
-  constructor({ membership = null, currency = null, provider = new MockAdProvider(), presenter = null } = {}) {
+  constructor({ membership = null, currency = null, provider = new MockAdProvider(), presenter = null,
+    saves = null, now = () => Date.now(), cooldownMs = REWARDED_COOLDOWN_MS, dailyLimit = REWARDED_DAILY_LIMIT } = {}) {
     this.membership = membership;
     this.currency = currency;
     this.provider = provider;
     this.presenter = presenter; // UI 呈現層（平台注入 overlay），邏輯層可獨立測試
     this.rewardCallbacks = new Set();
     this.showing = false;
+    this.now = now; this.cooldownMs = cooldownMs; this.dailyLimit = dailyLimit;
+    this.saves = saves;
+    if (saves) { saves.register('ads', { version: 1, defaults: adDefaults, sanitize: sanitizeAdState }); this.state = saves.load('ads').data; }
+    else this.state = adDefaults();
+  }
+  _today() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(this.now()));
+  }
+  _rollDay() {
+    const today = this._today();
+    if (this.state.day !== today) { this.state.day = today; this.state.usedToday = 0; }
+  }
+  _persist() { this.saves?.autosave('ads', this.state, 0); }
+  // 獎勵廣告狀態（供 UI 顯示剩餘次數/冷卻秒數）。
+  rewardedStatus() {
+    this._rollDay();
+    const cooldownRemainingMs = Math.max(0, this.cooldownMs - (this.now() - this.state.lastRewardedAt));
+    const remainingToday = Math.max(0, this.dailyLimit - this.state.usedToday);
+    return { usedToday: this.state.usedToday, dailyLimit: this.dailyLimit, remainingToday,
+      cooldownMs: this.cooldownMs, cooldownRemainingMs,
+      available: remainingToday > 0 && cooldownRemainingMs === 0 && !this.showing };
   }
   get testMode() { return !!this.provider.testMode; }
   onRewardCompleted(fn) { this.rewardCallbacks.add(fn); return () => this.rewardCallbacks.delete(fn); }
@@ -42,6 +75,11 @@ export class AdManager {
   async isAdAvailable(type = 'rewarded') {
     if (this.membership?.hasBenefit('noAds')) return { available: false, reason: 'premium-no-ads' };
     if (this.showing) return { available: false, reason: 'ad-already-showing' };
+    if (type === 'rewarded') {
+      const st = this.rewardedStatus();
+      if (st.remainingToday <= 0) return { available: false, reason: 'daily-limit-reached', ...st, testMode: this.testMode };
+      if (st.cooldownRemainingMs > 0) return { available: false, reason: 'cooldown', ...st, testMode: this.testMode };
+    }
     const ok = await this.provider.isAvailable(type);
     return { available: !!ok, reason: ok ? null : 'ad-not-available', testMode: this.testMode };
   }
@@ -49,7 +87,7 @@ export class AdManager {
   // 獎勵廣告：玩家主動觸發；完成才發獎勵（冪等，同一次播放只發一次）。
   async showRewardedAd({ placement = 'rewarded-button', reward = { gameId: 'platform', currency: 'coins', amount: 20 } } = {}) {
     const avail = await this.isAdAvailable('rewarded');
-    if (!avail.available) return { ok: false, reason: avail.reason, testMode: this.testMode };
+    if (!avail.available) return { ok: false, ...avail, testMode: this.testMode };
     this.showing = true;
     const showingId = `ad-${Date.now().toString(36)}-${++seq}`;
     try {
@@ -62,7 +100,11 @@ export class AdManager {
           { idempotencyKey: `rewarded-ad:${showingId}`, source: 'rewarded-ad-test' });
         if (!grant.ok && !grant.duplicate) return { ok: false, reason: grant.reason, testMode: this.testMode };
       }
-      const payload = { showingId, placement, reward, grant, testMode: this.testMode };
+      this._rollDay();
+      this.state.usedToday += 1;
+      this.state.lastRewardedAt = this.now();
+      this._persist();
+      const payload = { showingId, placement, reward, grant, testMode: this.testMode, rewarded: this.rewardedStatus() };
       for (const fn of this.rewardCallbacks) try { fn(payload); } catch {}
       return { ok: true, ...payload };
     } catch (err) {

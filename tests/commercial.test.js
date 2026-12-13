@@ -115,3 +115,58 @@ describe('StoreManager（測試商城）', () => {
     expect((await s.store.purchase('nope', { confirmed: true })).reason).toBe('product-not-found');
   });
 });
+
+describe('商城修正：已擁有停用 + 廣告冷卻/每日上限', () => {
+  it('非消耗品已擁有不可重複購買；金幣包可重購', async () => {
+    const s = mk();
+    await s.store.purchase('premium-test-monthly', { confirmed: true });
+    let premium = s.store.listProducts().find(p => p.id === 'premium-test-monthly');
+    expect(premium).toMatchObject({ owned: true, purchasable: false, consumable: false });
+    expect((await s.store.purchase('premium-test-monthly', { confirmed: true })).reason).toBe('already-owned');
+    await s.store.purchase('fish-skin-test', { confirmed: true });
+    const skin = s.store.listProducts().find(p => p.id === 'fish-skin-test');
+    expect(skin).toMatchObject({ owned: true, purchasable: false });
+    expect((await s.store.purchase('fish-skin-test', { confirmed: true })).reason).toBe('already-owned');
+    // 消耗品金幣包：可重複購買且明確標示
+    await s.store.purchase('coins-test-500', { confirmed: true });
+    const coins = s.store.listProducts().find(p => p.id === 'coins-test-500');
+    expect(coins).toMatchObject({ owned: true, purchasable: true, consumable: true });
+    expect((await s.store.purchase('coins-test-500', { confirmed: true })).ok).toBe(true);
+    expect(s.currency.balance('platform')).toBe(1000);
+    // 切回免費後 Premium 可再買（會員以 tier 判定）
+    s.membership.setTestPremium(false);
+    premium = s.store.listProducts().find(p => p.id === 'premium-test-monthly');
+    expect(premium.purchasable).toBe(true);
+  });
+  it('獎勵廣告冷卻與每日上限，狀態可顯示且持久化', async () => {
+    let now = new Date('2026-12-13T12:00:00+08:00').getTime();
+    const storage = memoryStorage();
+    const s = createServices({ storage, audioContextFactory: fakeAudioCtx, adNow: () => now, adCooldownMs: 60_000, adDailyLimit: 2 });
+    expect(s.ads.rewardedStatus()).toMatchObject({ remainingToday: 2, dailyLimit: 2, cooldownRemainingMs: 0, available: true });
+    expect((await s.ads.showRewardedAd()).ok).toBe(true);
+    // 連點：冷卻中不發獎勵
+    const r2 = await s.ads.showRewardedAd();
+    expect(r2).toMatchObject({ ok: false, reason: 'cooldown' });
+    expect(r2.cooldownRemainingMs).toBeGreaterThan(0);
+    expect(s.currency.balance('platform')).toBe(20);
+    expect((await s.ads.isAdAvailable()).reason).toBe('cooldown');
+    // 冷卻結束可再看，達每日上限後擋下
+    now += 61_000;
+    expect((await s.ads.showRewardedAd()).ok).toBe(true);
+    now += 61_000;
+    const r3 = await s.ads.showRewardedAd();
+    expect(r3).toMatchObject({ ok: false, reason: 'daily-limit-reached', remainingToday: 0 });
+    expect(s.currency.balance('platform')).toBe(40);
+    // 持久化：重建服務仍記得今日已用次數；隔日重置
+    const s2 = createServices({ storage, audioContextFactory: fakeAudioCtx, adNow: () => now, adCooldownMs: 60_000, adDailyLimit: 2 });
+    expect(s2.ads.rewardedStatus()).toMatchObject({ usedToday: 2, remainingToday: 0 });
+    now += 24 * 3600_000;
+    expect(s2.ads.rewardedStatus()).toMatchObject({ usedToday: 0, remainingToday: 2, available: true });
+  });
+  it('廣告失敗不進冷卻、不計次數', async () => {
+    const s = mk({ adProvider: new MockAdProvider({ failNext: 1 }) });
+    expect((await s.ads.showRewardedAd()).ok).toBe(false);
+    expect(s.ads.rewardedStatus()).toMatchObject({ usedToday: 0, cooldownRemainingMs: 0, available: true });
+    expect((await s.ads.showRewardedAd()).ok).toBe(true);
+  });
+});
