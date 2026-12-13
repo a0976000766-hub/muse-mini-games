@@ -46,10 +46,12 @@ export function makeScenes(Phaser, services = null) {
       this.drawTank();
       this.hud = this.add.text(12, 10, '', { fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setDepth(40);
       const W = this.scale.width, H = this.scale.height;
-      btn(this, 62, H - 32, '🍤 餵食', () => this.doFeed());
-      btn(this, 172, H - 32, '✨ 合併', () => this.autoMerge());
-      btn(this, 282, H - 32, '🛒 商店', () => { persist(); this.scene.start('Shop'); });
-      btn(this, Math.min(W - 62, 392), H - 32, '📖 圖鑑', () => { persist(); this.scene.start('Collection'); });
+      // 窄螢幕（手機 W≈358）四顆按鈕均分寬度，避免固定座標重疊/超出畫布
+      const bw = Math.min(104, W / 4 - 8), bx = i => W * (i + 0.5) / 4;
+      btn(this, bx(0), H - 32, '🍤 餵食', () => this.doFeed(), bw);
+      btn(this, bx(1), H - 32, '✨ 合併', () => this.autoMerge(), bw);
+      btn(this, bx(2), H - 32, '🛒 商店', () => { persist(); this.scene.start('Shop'); }, bw);
+      btn(this, bx(3), H - 32, '📖 圖鑑', () => { persist(); this.scene.start('Collection'); }, bw);
       this.syncFish(); this.refreshHud();
       const daily = L.claimDaily(state);
       if (daily.ok) { toast(this, `每日獎勵 +${daily.reward} 金幣（連續 ${daily.streak} 天）`); persist(); this.refreshHud(); }

@@ -15,7 +15,10 @@ async function canvasBox(page) {
   return canvas.boundingBox();
 }
 async function gameWidth(page) {
-  return page.evaluate(() => Math.min(document.querySelector('#game-container').clientWidth || 480, 640));
+  // 用 canvas 內部解析度（=Phaser 遊戲寬度），不要用容器寬度：
+  // mount 為空 div 時 clientWidth 為 0，遊戲以 480 啟動，與容器 358 不一致，
+  // 座標換算會偏移（合併點擊曾因此落到商店按鈕、跳進商店場景）。
+  return page.evaluate(() => document.querySelector('#game-container canvas').width);
 }
 async function tapGame(page, gx, gy, gameH) {
   const box = await canvasBox(page);
@@ -43,16 +46,17 @@ test('Fish World 進入、餵食、合併、返回首頁、存檔還原', async 
   await page.locator('[data-play="fish-world"]').click();
   await expect(page.locator('#game-view')).toBeVisible();
   await canvasBox(page);
-  // 餵食按鈕 (62, H-32)，H=560
-  await tapGame(page, 62, 528, 560);
+  const W = await gameWidth(page);
+  // 底部四顆按鈕均分：餵食中心 W/8、合併中心 3W/8，H=560
+  await tapGame(page, W / 8, 528, 560);
   await page.waitForTimeout(600);
   let save = await fishSave(page);
   expect(save).not.toBeNull();
   expect(save.tasks.feeds).toBeGreaterThanOrEqual(1);
   expect(save.food).toBeLessThan(25); // 初始20+每日獎勵5-餵食消耗
-  // 合併按鈕 (172, H-32)：開局兩條同種同級孔雀魚
-  for (const mx of [172, 150, 195, 130, 215]) { await tapGame(page, mx, 528, 560); await page.waitForTimeout(300);
-    save = await fishSave(page); if (save.tasks.merges >= 1) break; }
+  // 合併按鈕中心 3W/8：開局兩條同種同級孔雀魚
+  await tapGame(page, W * 3 / 8, 528, 560);
+  await page.waitForTimeout(800);
   save = await fishSave(page);
   expect(save.tasks.merges).toBeGreaterThanOrEqual(1);
   expect(save.fishes.length).toBe(1);
