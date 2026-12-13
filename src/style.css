@@ -1,0 +1,24 @@
+* { box-sizing: border-box; margin: 0; }
+body { font-family: system-ui, "Noto Sans TC", sans-serif; background: #0f1226; color: #f2f3ff; padding-bottom: 76px; }
+body[data-theme="light"] { background: #f4f6ff; color: #1a1d3a; }
+.topbar { padding: 16px 20px; background: linear-gradient(90deg, #e94560, #7b2ff7); }
+.logo { font-size: 24px; font-weight: 800; color: #fff; }
+main, #game-view { max-width: 960px; margin: 0 auto; padding: 20px 16px; }
+h2 { margin-bottom: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.card { background: rgba(127,127,200,.14); border-radius: 16px; overflow: hidden; }
+.cover { height: 130px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 26px; font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.card-body { padding: 14px; display: grid; gap: 8px; }
+.cat { opacity: .75; font-size: 13px; }
+.btn { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 12px; font-size: 16px; cursor: pointer; background: rgba(127,127,200,.25); color: inherit; }
+.btn.primary { background: #e94560; color: #fff; font-weight: 700; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: rgba(18,20,44,.96); border-top: 1px solid rgba(255,255,255,.12); }
+.bottom-nav button { flex: 1; min-height: 64px; background: none; border: 0; color: #cfd3ff; font-size: 15px; cursor: pointer; }
+.bottom-nav button.active { color: #fff; font-weight: 800; background: rgba(233,69,96,.35); }
+.game-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; font-size: 18px; font-weight: 700; }
+#game-status { min-height: 24px; margin-bottom: 8px; }
+#game-container { display: flex; justify-content: center; }
+.game-mount canvas { max-width: 100%; border-radius: 12px; }
+.row { display: flex; justify-content: space-between; align-items: center; min-height: 56px; font-size: 17px; }
+.empty { opacity: .8; }
