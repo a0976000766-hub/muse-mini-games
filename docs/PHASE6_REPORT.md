@@ -142,3 +142,6 @@ FPS 與記憶體：需瀏覽器，未測（e2e 效能取樣已寫好）。
    貼上連結：https://github.com/a0976000766-hub/muse-mini-games/new/main?filename=.github%2Fworkflows%2Fe2e.yml
    （GitHub App 無 Workflows 權限，必須使用者手動貼上。）
    CI 跑完後以 Actions 結果與 artifact 報告為 e2e 驗收依據。
+
+## CI e2e 補跑結果（2026-12-13）
+GitHub Actions E2E (Playwright) 已實際執行並通過（8/8）。過程中修復：e2e 飼料斷言（每日獎勵）、Phaser 按鈕 Zone 點擊區、game-mount 寬度導致座標偏移（合併點擊誤入商店）、窄螢幕底部按鈕均分。
