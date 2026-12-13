@@ -106,9 +106,39 @@ FPS 與記憶體：需瀏覽器，未測（e2e 效能取樣已寫好）。
 ## 剩餘問題
 
 1. e2e 8 項未實際執行（Chromium 下載失敗 + 系統 Chromium WebGL policy 阻擋）。
-   環境恢復後執行 `npx playwright install chromium && npm run test:e2e`。
+   解法見下節「e2e 環境解法（補充）」：優先 GitHub Actions CI 執行。
 2. FPS/記憶體/截圖未測，同上；手機實機畫面與觸控待部署確認。
 3. Phaser chunk 1.2 MB（gzip 330 KB）觸發 Vite 大小警告；可考慮日後
    dynamic import 拆分，現階段不阻斷。
 4. Puzzle e2e 消除為逐格滑動嘗試（棋盤隨機、保證有解），斷言無錯誤與
    畫面正常；消除邏輯正確性由單元測試覆蓋（13 項）。
+
+## e2e 環境解法（補充，2026-12-13 晚）
+
+三條路依序實測：
+
+1. **系統 Chromium（失敗，確認死路）**：`/opt/meta-chromium/chrome`
+   （Muse Browser 158）以 `--headless=new --no-sandbox --disable-gpu
+   --use-angle=swiftshader --dump-dom about:blank` 啟動即退出，錯誤
+   `Hatch WebGL domain policy is required for browser startup`；
+   Playwright `executablePath` + 同組 args 啟動同樣錯誤（Target page,
+   context or browser has been closed）。這是 VM 瀏覽器的啟動政策，
+   與 WebGL/args 無關，無法繞過，勿再試。
+2. **鏡像下載（部分可行、未完成）**：官方 CDN
+   `cdn.playwright.dev` 連線逾時；npmmirror 鏡像
+   `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright`
+   測速約 1.08 MB/s（headless shell zip 前 5MB），檔案存在（200）。
+   實際 `npx playwright install --only-shell chromium` 跑約 5 分鐘
+   未完成（使用者指示不久等，已中止）。日後本機要跑可重試並給足時間：
+   `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright npx playwright install --only-shell chromium && npm run test:e2e`
+3. **GitHub Actions CI（採用，優先）**：`docs/e2e-workflow.yml` 已備好，
+   貼到 repo `.github/workflows/e2e.yml` 後，push main 或手動
+   workflow_dispatch 觸發：setup-node 24 → npm ci → 快取/安裝
+   `npx playwright install --with-deps chromium` → npm test → build →
+   test:e2e（playwright.config.js webServer 自動啟動 preview :4173，
+   baseURL 已確認；CI 模式 retries=2、workers=1、html reporter、
+   trace retain-on-failure）→ 上傳 playwright-report 與
+   截圖/trace artifact（保留 14 天）。
+   貼上連結：https://github.com/a0976000766-hub/muse-mini-games/new/main?filename=.github%2Fworkflows%2Fe2e.yml
+   （GitHub App 無 Workflows 權限，必須使用者手動貼上。）
+   CI 跑完後以 Actions 結果與 artifact 報告為 e2e 驗收依據。

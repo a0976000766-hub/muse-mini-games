@@ -1,0 +1,78 @@
+# Muse Mini Games Playwright e2e — GitHub Actions workflow
+# 使用方式：把本檔內容貼到 repo 的 .github/workflows/e2e.yml
+# （GitHub App 無 Workflows 權限，無法由程式直接寫入，必須手動貼上）
+# 貼上連結：
+# https://github.com/a0976000766-hub/muse-mini-games/new/main?filename=.github%2Fworkflows%2Fe2e.yml
+name: E2E (Playwright)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      # playwright.config.js 的 webServer 會自動啟動
+      # `npm run preview -- --port 4173`，baseURL=http://localhost:4173
+      - name: Playwright e2e
+        run: npm run test:e2e -- --reporter=list,html
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload e2e screenshots and traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            docs/phase6-*.png
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
