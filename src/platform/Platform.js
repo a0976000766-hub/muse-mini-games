@@ -78,7 +78,7 @@ export class Platform {
     if (page === 'home') {
       const m = this.services.membership.status();
       this.pageEl.innerHTML = `<p class="test-banner">🧪 商業化測試模式：廣告/會員/商城皆為 TEST，不產生真實扣款</p>
-        <p class="row member-row"><span class="member-info">${m.tier === 'premium' ? '👑' : '🆓'} ${m.title}（測試）· 平台金幣 ${this.services.currency.balance('platform')}</span>
+        <p class="row member-row"><span class="member-info"><span>${m.tier === 'premium' ? '👑' : '🆓'} ${m.title}（測試）</span><span>🪙 金幣 ${this.services.currency.balance('platform')}</span></span>
         <button class="btn" id="btn-go-store">商城 / 會員</button></p>
         <h2>遊戲列表</h2><div class="grid">${this.registry.list().map(g => this.card(g)).join('')}</div>`;
       this.pageEl.querySelector('#btn-go-store').addEventListener('click', () => this.nav.go('store'));
