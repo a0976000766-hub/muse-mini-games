@@ -5,7 +5,7 @@ export class Navigation {
     this.onNavigate = onNavigate || (() => {});
   }
   go(page) {
-    if (!['home', 'recent', 'settings', 'game'].includes(page)) throw new Error(`未知頁面: ${page}`);
+    if (!['home', 'recent', 'store', 'settings', 'game'].includes(page)) throw new Error(`未知頁面: ${page}`);
     this.current = page;
     this.onNavigate(page);
   }

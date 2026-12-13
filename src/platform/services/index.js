@@ -8,10 +8,15 @@ import { CurrencyManager } from './CurrencyManager.js';
 import { PlayerManager } from './PlayerManager.js';
 import { GameHistoryManager } from './GameHistoryManager.js';
 import { defaultStorage } from './storage.js';
+import { BackendGateway } from '../commercial/BackendGateway.js';
+import { MembershipManager } from '../commercial/MembershipManager.js';
+import { AdManager, MockAdProvider } from '../commercial/AdManager.js';
+import { StoreManager } from '../commercial/StoreManager.js';
 
 export { SaveManager, SettingsManager, AudioManager, AchievementManager, CurrencyManager, PlayerManager, GameHistoryManager };
+export { BackendGateway, MembershipManager, AdManager, MockAdProvider, StoreManager };
 
-export function createServices({ storage = defaultStorage(), audioContextFactory = null } = {}) {
+export function createServices({ storage = defaultStorage(), audioContextFactory = null, adProvider = null, adPresenter = null } = {}) {
   const saves = new SaveManager({ storage });
   // 既有遊戲存檔命名空間（raw 相容）
   saves.register('fish-world', { key: 'muse-mini-games:fish-world', version: 1, format: 'raw', defaults: () => ({ version: 1 }) });
@@ -23,8 +28,13 @@ export function createServices({ storage = defaultStorage(), audioContextFactory
   const currency = new CurrencyManager({ saves });
   const player = new PlayerManager({ saves });
   const history = new GameHistoryManager({ saves, storage });
+  // Phase 5 商業化（測試模式）：後端未啟用，廣告 Mock、會員/商城皆 TEST。
+  const backend = new BackendGateway();
+  const membership = new MembershipManager({ saves, backend });
+  const ads = new AdManager({ membership, currency, provider: adProvider || new MockAdProvider(), presenter: adPresenter });
+  const store = new StoreManager({ saves, membership, currency, backend });
 
-  const services = { saves, settings, audio, achievements, currency, player, history };
+  const services = { saves, settings, audio, achievements, currency, player, history, backend, membership, ads, store };
 
   // 成就解鎖 → 平台獎勵幣（冪等，同成就只發一次）+ 音效
   achievements.onUnlock(a => {

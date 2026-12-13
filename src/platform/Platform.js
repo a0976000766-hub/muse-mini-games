@@ -35,6 +35,7 @@ export class Platform {
       <nav class="bottom-nav">
         <button data-page="home">🏠 首頁</button>
         <button data-page="recent">🕘 最近遊玩</button>
+        <button data-page="store">🛒 商城</button>
         <button data-page="settings">⚙️ 設定</button>
       </nav>`;
     this.pageEl = root.querySelector('#page');
@@ -75,7 +76,14 @@ export class Platform {
     this.root.querySelectorAll('.bottom-nav button').forEach(b =>
       b.classList.toggle('active', b.dataset.page === page));
     if (page === 'home') {
-      this.pageEl.innerHTML = `<h2>遊戲列表</h2><div class="grid">${this.registry.list().map(g => this.card(g)).join('')}</div>`;
+      const m = this.services.membership.status();
+      this.pageEl.innerHTML = `<p class="test-banner">🧪 商業化測試模式：廣告/會員/商城皆為 TEST，不產生真實扣款</p>
+        <p class="row"><span>${m.tier === 'premium' ? '👑' : '🆓'} ${m.title}（測試）· 平台金幣 ${this.services.currency.balance('platform')}</span>
+        <button class="btn" id="btn-go-store">商城 / 會員</button></p>
+        <h2>遊戲列表</h2><div class="grid">${this.registry.list().map(g => this.card(g)).join('')}</div>`;
+      this.pageEl.querySelector('#btn-go-store').addEventListener('click', () => this.nav.go('store'));
+    } else if (page === 'store') {
+      this.renderStore();
     } else if (page === 'recent') {
       const games = this.services.history.recent().map(h => this.registry.get(h.gameId)).filter(Boolean);
       this.pageEl.innerHTML = `<h2>最近遊玩</h2>` + (games.length
@@ -109,6 +117,52 @@ export class Platform {
       bind('#set-theme', 'theme', e => e.target.value);
     }
     this.bindCards();
+  }
+  renderStore(message = '') {
+    const { membership, store, ads, currency } = this.services;
+    const m = membership.status();
+    const products = store.listProducts();
+    this.pageEl.innerHTML = `<h2>🛒 商城 / 會員</h2>
+      <p class="test-banner">🧪 測試模式（TEST）：不產生真實扣款、不收集付款資訊；正式權益需後端驗證</p>
+      ${message ? `<p class="store-msg" role="status">${message}</p>` : ''}
+      <article class="card"><div class="card-body">
+        <h3>${m.tier === 'premium' ? '👑' : '🆓'} 目前：${m.title}（測試）</h3>
+        <p>免費權益：${membership.benefits('free').join('、')}</p>
+        <p>Premium 權益：${membership.benefits('premium').join('、')}</p>
+        <p class="cat">平台金幣：${currency.balance('platform')}</p>
+        <button class="btn" id="btn-test-premium">${m.tier === 'premium' ? '切換回免費會員（測試）' : '啟用測試 Premium'}</button>
+        <button class="btn" id="btn-rewarded-ad" ${m.tier === 'premium' ? 'disabled' : ''}>${m.tier === 'premium' ? 'Premium 無廣告' : '看測試獎勵廣告 +20 金幣'}</button>
+      </div></article>
+      <h2 style="margin-top:20px">測試商品</h2>
+      <div class="grid">${products.map(p => `<article class="card"><div class="card-body">
+        <h3>${p.title}</h3><p>${p.desc}</p>
+        <p class="cat">NT$ ${p.priceTwd}（測試價格）${p.owned ? ' · 已擁有' : ''}${p.locked ? ' · 需 Premium' : ''}</p>
+        <button class="btn primary" data-buy="${p.id}" ${p.locked ? 'disabled' : ''}>購買（測試）</button>
+      </div></article>`).join('')}</div>
+      <div id="store-confirm"></div>`;
+    this.pageEl.querySelector('#btn-test-premium').addEventListener('click', () => {
+      membership.setTestPremium(m.tier !== 'premium');
+      this.renderStore(m.tier === 'premium' ? '已切換回免費會員（測試）' : '已啟用測試 Premium（TEST）');
+    });
+    this.pageEl.querySelector('#btn-rewarded-ad').addEventListener('click', async () => {
+      const r = await ads.showRewardedAd();
+      this.renderStore(r.ok ? `測試廣告完成，+${r.reward.amount} 平台金幣` : `廣告未完成（${r.reason}），未發獎勵`);
+    });
+    this.pageEl.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
+      const p = products.find(x => x.id === b.dataset.buy);
+      const box = this.pageEl.querySelector('#store-confirm');
+      box.innerHTML = `<article class="card"><div class="card-body">
+        <h3>購買確認（測試）</h3><p>${p.title} · NT$ ${p.priceTwd}</p>
+        <p class="cat">測試購買不產生真實扣款。</p>
+        <button class="btn primary" id="btn-confirm-buy">確認測試購買</button>
+        <button class="btn" id="btn-cancel-buy">取消</button></div></article>`;
+      box.querySelector('#btn-cancel-buy').addEventListener('click', () => { box.innerHTML = ''; });
+      box.querySelector('#btn-confirm-buy').addEventListener('click', async () => {
+        const r = await store.purchase(p.id, { confirmed: true });
+        this.renderStore(r.ok ? `✅ ${r.message}：${p.title}` : `購買失敗（${r.reason}），未扣款、未發獎勵`);
+      });
+      box.scrollIntoView({ behavior: 'smooth' });
+    }));
   }
   async play(id) {
     const game = this.registry.get(id);
