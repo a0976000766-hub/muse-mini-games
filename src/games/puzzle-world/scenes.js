@@ -7,7 +7,7 @@ export function makeScenes(Phaser, services = null) {
     const c = scene.add.container(x, y);
     const bg = scene.add.rectangle(0, 0, w, 46, color).setStrokeStyle(2, 0xffffff);
     const t = scene.add.text(0, 0, label, { fontSize: '17px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
-    c.add([bg, t]); c.setSize(w, 46).setInteractive({ useHandCursor: true }); c.on('pointerdown', cb);
+    c.add([bg, t]); bg.setInteractive({ useHandCursor: true }); bg.on('pointerdown', cb);
     return c;
   };
   const toast = (scene, msg) => {
