@@ -1,7 +1,7 @@
 import { GEMS, LEVELS, ROWS, COLS, levelById } from './data.js';
 import * as L from './logic.js';
 
-export function makeScenes(Phaser) {
+export function makeScenes(Phaser, services = null) {
   const save = L.loadSave();
   const btn = (scene, x, y, label, cb, w = 130, color = 0x6a4c93) => {
     const c = scene.add.container(x, y);
@@ -113,6 +113,7 @@ export function makeScenes(Phaser) {
       if (this.animating) return;
       const before = this.game2.board.map(row => [...row]);
       const res = L.applyMove(this.game2, a, b);
+      if (res.ok) services?.emitGameEvent('puzzle-world', 'match', { score: this.game2.score });
       this.animating = true;
       const sa = this.sprites[a.r]?.[a.c], sb = this.sprites[b.r]?.[b.c];
       const finish = () => {
@@ -122,6 +123,7 @@ export function makeScenes(Phaser) {
         if (this.game2.status !== 'playing') {
           L.recordResult(save, this.levelId, this.game2.score, this.game2.status === 'won');
           L.persistSave(save);
+          if (this.game2.status === 'won') services?.emitGameEvent('puzzle-world', 'level-complete', { score: this.game2.score, levelId: this.levelId });
           this.time.delayedCall(500, () => { if (!this.dead) this.scene.start('PuzzleResult',
             { levelId: this.levelId, score: this.game2.score, won: this.game2.status === 'won' }); });
         }
@@ -176,13 +178,13 @@ export function makeScenes(Phaser) {
   return [BootScene, PreloadScene, PuzzleScene, ResultScene, LevelScene];
 }
 
-export async function startPuzzleWorld(mount) {
+export async function startPuzzleWorld(mount, services = null) {
   const Phaser = (await import('phaser')).default;
   return new Phaser.Game({
     type: Phaser.AUTO, parent: mount,
     width: Math.min(mount.clientWidth || 480, 640), height: 600,
     backgroundColor: '#2b2d5c',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-    scene: makeScenes(Phaser),
+    scene: makeScenes(Phaser, services),
   });
 }

@@ -1,7 +1,8 @@
 // GameLoader: 開啟/關閉遊戲，管理載入狀態、錯誤、Phaser 實例與音訊清理。
 // 遊戲模組只能掛載到專用容器，不得直接修改平台首頁 DOM。
 export class GameLoader {
-  constructor({ container, onState } = {}) {
+  constructor({ container, onState, audio = null, context = null } = {}) {
+    this.audio = audio; this.context = context;
     this.container = container;
     this.onState = onState || (() => {});
     this.current = null; // { game, instance }
@@ -18,7 +19,7 @@ export class GameLoader {
       mount.className = 'game-mount';
       mount.dataset.gameId = game.id;
       this.container.replaceChildren(mount);
-      const instance = await game.entry(mount);
+      const instance = await game.entry(mount, this.context);
       this.current = { game, instance, mount };
       this.setState('playing', { game });
       return true;
@@ -30,6 +31,7 @@ export class GameLoader {
     }
   }
   async close() {
+    this.audio?.stopAll(); // 切換/退出遊戲先停前一款音訊
     if (!this.current) { this.setState('idle'); return; }
     const { instance, mount } = this.current;
     try {

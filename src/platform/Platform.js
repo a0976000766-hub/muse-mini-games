@@ -2,6 +2,7 @@
 import { GameLoader } from './GameLoader.js';
 import { Navigation } from './Navigation.js';
 import { watchResponsive } from './Responsive.js';
+import { createServices } from './services/index.js';
 
 const RECENT_KEY = 'muse-mini-games:recent';
 const SETTINGS_KEY = 'muse-mini-games:settings';
@@ -16,12 +17,13 @@ export function pushRecent(id, storage = localStorage) {
 }
 
 export class Platform {
-  constructor(root, registry) {
+  constructor(root, registry, services = createServices()) {
+    this.services = services;
     this.root = root;
     this.registry = registry;
     this.nav = new Navigation({ onNavigate: p => this.render(p) });
-    this.settings = { sound: true, theme: 'dark' };
-    try { Object.assign(this.settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch {}
+    this.settings = services.settings.get();
+    services.settings.subscribe(v => { this.settings = v; document.body.dataset.theme = v.theme; });
     root.innerHTML = `
       <header class="topbar"><div class="logo">🎮 Muse Mini Games</div></header>
       <main id="page"></main>
@@ -39,11 +41,12 @@ export class Platform {
     this.gameView = root.querySelector('#game-view');
     this.loader = new GameLoader({
       container: root.querySelector('#game-container'),
-      onState: (s, extra) => this.onLoaderState(s, extra)
+      onState: (s, extra) => this.onLoaderState(s, extra),
+      audio: services.audio, context: services,
     });
     root.querySelector('#btn-exit').addEventListener('click', () => this.exitGame());
     root.querySelectorAll('.bottom-nav button').forEach(b =>
-      b.addEventListener('click', async () => { await this.loader.close(); this.gameView.hidden = true; this.nav.go(b.dataset.page); }));
+      b.addEventListener('click', async () => { if (this.currentGameId) this.services.onGameEnd(this.currentGameId); this.currentGameId = null; await this.loader.close(); this.gameView.hidden = true; this.pageEl.hidden = false; this.nav.go(b.dataset.page); }));
     watchResponsive(({ type }) => { document.body.dataset.device = type; });
   }
   onLoaderState(s, extra) {
@@ -74,19 +77,36 @@ export class Platform {
     if (page === 'home') {
       this.pageEl.innerHTML = `<h2>遊戲列表</h2><div class="grid">${this.registry.list().map(g => this.card(g)).join('')}</div>`;
     } else if (page === 'recent') {
-      const games = loadRecent().map(id => this.registry.get(id)).filter(Boolean);
+      const games = this.services.history.recent().map(h => this.registry.get(h.gameId)).filter(Boolean);
       this.pageEl.innerHTML = `<h2>最近遊玩</h2>` + (games.length
         ? `<div class="grid">${games.map(g => this.card(g)).join('')}</div>`
         : '<p class="empty">還沒有遊玩紀錄，去首頁挑一款遊戲吧。</p>');
     } else if (page === 'settings') {
+      const st = this.settings;
+      const ach = this.services.achievements.list();
       this.pageEl.innerHTML = `<h2>設定</h2>
-        <label class="row">音效 <input type="checkbox" id="set-sound" ${this.settings.sound ? 'checked' : ''}></label>
+        <label class="row">背景音樂 <input type="checkbox" id="set-music" ${st.music ? 'checked' : ''}></label>
+        <label class="row">音效 <input type="checkbox" id="set-sfx" ${st.sfx ? 'checked' : ''}></label>
+        <label class="row">靜音 <input type="checkbox" id="set-muted" ${st.muted ? 'checked' : ''}></label>
+        <label class="row">音樂音量 <input type="range" id="set-music-vol" min="0" max="100" value="${Math.round(st.musicVolume * 100)}"></label>
+        <label class="row">音效音量 <input type="range" id="set-sfx-vol" min="0" max="100" value="${Math.round(st.sfxVolume * 100)}"></label>
+        <label class="row">畫質 <select id="set-quality">${['low','medium','high'].map(q => `<option value="${q}" ${st.quality===q?'selected':''}>${q}</option>`).join('')}</select></label>
+        <label class="row">操作 <select id="set-controls">${['touch','mouse','keyboard'].map(q => `<option value="${q}" ${st.controls===q?'selected':''}>${q}</option>`).join('')}</select></label>
+        <label class="row">語言 <select id="set-language"><option value="zh-TW" ${st.language==='zh-TW'?'selected':''}>繁體中文</option><option value="en" ${st.language==='en'?'selected':''}>English</option></select></label>
         <label class="row">主題 <select id="set-theme">
-          <option value="dark" ${this.settings.theme === 'dark' ? 'selected' : ''}>深色</option>
-          <option value="light" ${this.settings.theme === 'light' ? 'selected' : ''}>淺色</option></select></label>`;
-      const save = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
-      this.pageEl.querySelector('#set-sound').addEventListener('change', e => { this.settings.sound = e.target.checked; save(); });
-      this.pageEl.querySelector('#set-theme').addEventListener('change', e => { this.settings.theme = e.target.value; document.body.dataset.theme = e.target.value; save(); });
+          <option value="dark" ${st.theme === 'dark' ? 'selected' : ''}>深色</option>
+          <option value="light" ${st.theme === 'light' ? 'selected' : ''}>淺色</option></select></label>
+        <h2>成就（${ach.filter(a=>a.unlocked).length}/${ach.length}）</h2>
+        <div class="grid">${ach.map(a => `<article class="card"><div class="card-body"><h3>${a.unlocked?'🏆':'🔒'} ${a.title}</h3><p>${a.desc}</p><p class="cat">進度 ${a.progress}/${a.target}</p></div></article>`).join('')}</div>`;
+      const bind = (id, key, parse = e => e.target.checked) =>
+        this.pageEl.querySelector(id).addEventListener('change', e => this.services.settings.set({ [key]: parse(e) }));
+      bind('#set-music', 'music'); bind('#set-sfx', 'sfx'); bind('#set-muted', 'muted');
+      bind('#set-music-vol', 'musicVolume', e => e.target.value / 100);
+      bind('#set-sfx-vol', 'sfxVolume', e => e.target.value / 100);
+      bind('#set-quality', 'quality', e => e.target.value);
+      bind('#set-controls', 'controls', e => e.target.value);
+      bind('#set-language', 'language', e => e.target.value);
+      bind('#set-theme', 'theme', e => e.target.value);
     }
     this.bindCards();
   }
@@ -97,9 +117,11 @@ export class Platform {
     this.pageEl.hidden = true;
     this.gameView.hidden = false;
     const ok = await this.loader.open(game);
-    if (ok) pushRecent(id);
+    if (ok) { pushRecent(id); this.currentGameId = id; this.services.onGameStart(game); }
   }
   async exitGame() {
+    if (this.currentGameId) this.services.onGameEnd(this.currentGameId);
+    this.currentGameId = null;
     await this.loader.close();
     this.gameView.hidden = true;
     this.pageEl.hidden = false;

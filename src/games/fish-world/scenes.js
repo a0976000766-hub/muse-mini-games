@@ -1,7 +1,7 @@
 import { FISH, TANKS, fishById } from './data.js';
 import * as L from './logic.js';
 
-export function makeScenes(Phaser) {
+export function makeScenes(Phaser, services = null) {
   const state = L.load();
   const persist = () => L.save(state);
   const btn = (scene, x, y, label, cb, w = 104) => {
@@ -92,6 +92,7 @@ export function makeScenes(Phaser) {
         ? this.selected : state.fishes[0]?.uid;
       if (!uid) return toast(this, '水族箱裡沒有魚');
       const r = L.feed(state, uid);
+      if (r.ok) services?.emitGameEvent('fish-world', 'feed');
       if (!r.ok) return toast(this, r.reason === 'too-fast' ? '餵太快啦' : '飼料和金幣都不夠，去商店補給');
       const sp = this.sprites.get(uid);
       for (let i = 0; i < 6; i++) {
@@ -110,6 +111,7 @@ export function makeScenes(Phaser) {
         const star = this.add.star(r.baby.x * W, r.baby.y * H, 5, 4, 10, 0xffe066).setDepth(35);
         this.tweens.add({ targets: star, x: r.baby.x * W + Phaser.Math.Between(-70, 70), y: r.baby.y * H + Phaser.Math.Between(-70, 70), alpha: 0, duration: 700, onComplete: () => star.destroy() });
       }
+      services?.emitGameEvent('fish-world', 'merge', { speciesUnlocked: state.unlocked.length });
       toast(this, `進化成 ${fishById(r.baby.speciesId).name}！+${r.reward} 金幣`);
       persist(); this.syncFish(); this.refreshHud();
       const sp = this.sprites.get(r.baby.uid);
@@ -207,13 +209,13 @@ export function makeScenes(Phaser) {
   return [BootScene, PreloadScene, AquariumScene, CollectionScene, ShopScene];
 }
 
-export async function startFishWorld(mount) {
+export async function startFishWorld(mount, services = null) {
   const Phaser = (await import('phaser')).default;
   return new Phaser.Game({
     type: Phaser.AUTO, parent: mount,
     width: Math.min(mount.clientWidth || 480, 640), height: 560,
     backgroundColor: '#0f4c81',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-    scene: makeScenes(Phaser),
+    scene: makeScenes(Phaser, services),
   });
 }
