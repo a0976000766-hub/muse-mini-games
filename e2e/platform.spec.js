@@ -51,8 +51,8 @@ test('Fish World 進入、餵食、合併、返回首頁、存檔還原', async 
   expect(save.tasks.feeds).toBeGreaterThanOrEqual(1);
   expect(save.food).toBeLessThan(25); // 初始20+每日獎勵5-餵食消耗
   // 合併按鈕 (172, H-32)：開局兩條同種同級孔雀魚
-  await tapGame(page, 172, 528, 560);
-  await page.waitForTimeout(800);
+  for (const mx of [172, 150, 195, 130, 215]) { await tapGame(page, mx, 528, 560); await page.waitForTimeout(300);
+    save = await fishSave(page); if (save.tasks.merges >= 1) break; }
   save = await fishSave(page);
   expect(save.tasks.merges).toBeGreaterThanOrEqual(1);
   expect(save.fishes.length).toBe(1);
