@@ -72,9 +72,9 @@ export class AdManager {
   get testMode() { return !!this.provider.testMode; }
   onRewardCompleted(fn) { this.rewardCallbacks.add(fn); return () => this.rewardCallbacks.delete(fn); }
 
-  async isAdAvailable(type = 'rewarded') {
+  async isAdAvailable(type = 'rewarded', { ignoreShowing = false } = {}) {
     if (this.membership?.hasBenefit('noAds')) return { available: false, reason: 'premium-no-ads' };
-    if (this.showing) return { available: false, reason: 'ad-already-showing' };
+    if (this.showing && !ignoreShowing) return { available: false, reason: 'ad-already-showing' };
     if (type === 'rewarded') {
       const st = this.rewardedStatus();
       if (st.remainingToday <= 0) return { available: false, reason: 'daily-limit-reached', ...st, testMode: this.testMode };
@@ -86,9 +86,15 @@ export class AdManager {
 
   // 獎勵廣告：玩家主動觸發；完成才發獎勵（冪等，同一次播放只發一次）。
   async showRewardedAd({ placement = 'rewarded-button', reward = { gameId: 'platform', currency: 'coins', amount: 20 } } = {}) {
-    const avail = await this.isAdAvailable('rewarded');
-    if (!avail.available) return { ok: false, ...avail, testMode: this.testMode };
-    this.showing = true;
+    if (this.showing) return { ok: false, reason: 'ad-already-showing', testMode: this.testMode };
+    this.showing = true; // 同步佔位：連點/並發只播一支，防重複發獎勵
+    try { return await this._showRewardedAdInner({ placement, reward }); }
+    finally { this.showing = false; }
+  }
+  async _showRewardedAdInner({ placement, reward }) {
+    const avail = await this.isAdAvailable('rewarded', { ignoreShowing: true });
+    if (!avail.available)
+      return { ok: false, ...avail, testMode: this.testMode };
     const showingId = `ad-${Date.now().toString(36)}-${++seq}`;
     try {
       if (this.presenter) await this.presenter({ type: 'rewarded', placement, testMode: this.testMode });
@@ -109,16 +115,20 @@ export class AdManager {
       return { ok: true, ...payload };
     } catch (err) {
       return { ok: false, reason: String(err.message || err), testMode: this.testMode };
-    } finally { this.showing = false; }
+    }
   }
 
   // 插播廣告：僅白名單時機；Premium 無廣告；失敗直接放行不卡遊戲。
   async showInterstitialAd({ placement } = {}) {
     if (!INTERSTITIAL_PLACEMENTS.includes(placement))
       return { ok: false, reason: 'placement-not-allowed', testMode: this.testMode };
-    const avail = await this.isAdAvailable('interstitial');
-    if (!avail.available) return { ok: false, reason: avail.reason, testMode: this.testMode };
-    this.showing = true;
+    if (this.showing) return { ok: false, reason: 'ad-already-showing', testMode: this.testMode };
+    this.showing = true; // 同步佔位防並發
+    const avail = await this.isAdAvailable('interstitial', { ignoreShowing: true });
+    if (!avail.available) {
+      this.showing = false;
+      return { ok: false, reason: avail.reason, testMode: this.testMode };
+    }
     try {
       if (this.presenter) await this.presenter({ type: 'interstitial', placement, testMode: this.testMode });
       const result = await this.provider.show('interstitial', placement);

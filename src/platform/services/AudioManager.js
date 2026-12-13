@@ -20,12 +20,16 @@ export class AudioManager {
   _cfg() { return this.settings?.get() || { music: true, sfx: true, musicVolume: 0.6, sfxVolume: 0.8, muted: false }; }
   _ensureCtx() {
     if (!this.ctx) { try { this.ctx = this.contextFactory(); } catch { this.ctx = null; } }
-    if (this.ctx?.state === 'suspended' && this.ctx.resume) this.ctx.resume().catch(() => {});
+    if (this.ctx?.state === 'suspended' && this.ctx.resume) { try { this.ctx.resume()?.catch?.(() => {}); } catch {} }
     return this.ctx;
   }
   _tone(freq, { dur = 0.18, volume = 0.2, type = 'sine', when = 0 } = {}) {
     const ctx = this._ensureCtx();
     if (!ctx) return false;
+    try { return this._toneInner(ctx, freq, { dur, volume, type, when }); }
+    catch { return false; } // AudioContext 已關閉等異常：音效缺失不崩潰
+  }
+  _toneInner(ctx, freq, { dur, volume, type, when }) {
     const t0 = ctx.currentTime + when;
     const osc = ctx.createOscillator(); const gain = ctx.createGain();
     osc.type = type; osc.frequency.value = freq;

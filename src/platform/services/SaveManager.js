@@ -48,9 +48,11 @@ export class SaveManager {
       return { data: clone(s.defaults()), status: 'corrupt-recovered', version: s.version, error: String(err.message || err) };
     }
   }
-  save(ns, data) { // 手動儲存（同步）
+  save(ns, data) { // 手動儲存（同步）；驗證/寫入失敗回 ok:false，絕不拋錯弄壞遊戲
     const s = this.slot(ns);
-    const prepared = this._prepare(ns, data, s.version);
+    let prepared;
+    try { prepared = this._prepare(ns, data, s.version); }
+    catch (err) { return { ok: false, reason: String(err.message || err) }; }
     try {
       this.storage.setItem(s.key, JSON.stringify(s.format === 'raw' ? prepared : { version: s.version, savedAt: nowIso(), data: prepared })); // raw：相容既有遊戲裸 JSON 存檔
       return { ok: true, data: prepared };
